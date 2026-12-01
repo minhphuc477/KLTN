@@ -4,6 +4,9 @@ from scripts.evaluate_glmdm_benchmark import (
     aggregate_fold_reports,
     compute_interior_distribution,
     compute_novelty_metrics,
+    compute_paired_significance,
+    compute_pairwise_diversity,
+    evaluate_heldout_stratified_d9,
     evaluate_non_neural_baseline,
     expand_checkpoint_dir_spec,
     jensen_shannon_divergence,
@@ -143,3 +146,78 @@ def test_evaluate_non_neural_baseline_smoke():
     )
     assert tmpl_res["arm"] == "baseline:vglc_template"
     assert tmpl_res["raw_rooms_with_block_rate"] == 1.0
+
+    rand_res = evaluate_non_neural_baseline(
+        "random_marginal",
+        seeds=[42],
+        num_rooms=5,
+        train_rooms=train_rooms,
+        vglc_dist=vglc_dist,
+        topology_population_size=6,
+        topology_generations=4,
+    )
+    assert rand_res["arm"] == "baseline:random_marginal"
+    assert rand_res["num_rooms"] > 0
+
+    wfc_res = evaluate_non_neural_baseline(
+        "wfc",
+        seeds=[42],
+        num_rooms=5,
+        train_rooms=train_rooms,
+        vglc_dist=vglc_dist,
+        topology_population_size=6,
+        topology_generations=4,
+    )
+    assert wfc_res["arm"] == "baseline:wfc"
+    assert wfc_res["num_rooms"] > 0
+
+
+def test_pairwise_diversity_and_paired_significance():
+    room_a = _make_room(int(P["FLOOR"]), extra_block=False)
+    room_b = _make_room(int(P["FLOOR"]), extra_block=True)
+
+    same_div = compute_pairwise_diversity([room_a, room_a])
+    assert same_div["pairwise_hamming_diversity_mean"] == 0.0
+    assert same_div["pairwise_hamming_diversity_pass_rate"] == 0.0
+
+    diff_div = compute_pairwise_diversity([room_a, room_b], diversity_threshold=0.01)
+    assert diff_div["pairwise_hamming_diversity_mean"] > 0.0
+    assert diff_div["pairwise_hamming_diversity_pass_rate"] == 1.0
+
+    arms = [
+        {
+            "arm": "arm_a",
+            "per_seed_metrics": [
+                {"seed": 1, "repair_rate": 0.1, "tiles_repaired_mean": 0.2, "raw_door_connectivity_rate": 0.9, "js_div_raw_vs_vglc": 0.03, "raw_rooms_with_block_rate": 0.5, "pairwise_hamming_diversity_mean": 0.2},
+                {"seed": 2, "repair_rate": 0.2, "tiles_repaired_mean": 0.3, "raw_door_connectivity_rate": 0.85, "js_div_raw_vs_vglc": 0.04, "raw_rooms_with_block_rate": 0.45, "pairwise_hamming_diversity_mean": 0.22},
+                {"seed": 3, "repair_rate": 0.15, "tiles_repaired_mean": 0.25, "raw_door_connectivity_rate": 0.88, "js_div_raw_vs_vglc": 0.035, "raw_rooms_with_block_rate": 0.48, "pairwise_hamming_diversity_mean": 0.21},
+            ],
+        },
+        {
+            "arm": "arm_b",
+            "per_seed_metrics": [
+                {"seed": 1, "repair_rate": 0.4, "tiles_repaired_mean": 0.9, "raw_door_connectivity_rate": 0.6, "js_div_raw_vs_vglc": 0.09, "raw_rooms_with_block_rate": 0.2, "pairwise_hamming_diversity_mean": 0.1},
+                {"seed": 2, "repair_rate": 0.5, "tiles_repaired_mean": 1.1, "raw_door_connectivity_rate": 0.55, "js_div_raw_vs_vglc": 0.10, "raw_rooms_with_block_rate": 0.15, "pairwise_hamming_diversity_mean": 0.12},
+                {"seed": 3, "repair_rate": 0.45, "tiles_repaired_mean": 1.0, "raw_door_connectivity_rate": 0.58, "js_div_raw_vs_vglc": 0.095, "raw_rooms_with_block_rate": 0.18, "pairwise_hamming_diversity_mean": 0.11},
+            ],
+        },
+    ]
+    sig = compute_paired_significance(arms, n_boot=200, seed=42)
+    entry = sig["repair_rate"][0]
+    assert entry["n_pairs"] == 3
+    assert entry["ci95_low"] <= entry["mean_diff"] <= entry["ci95_high"]
+    assert 0.0 <= entry["p_raw"] <= entry["p_holm"] <= 1.0
+
+
+def test_evaluate_heldout_stratified_d9_smoke():
+    from scripts.evaluate_glmdm_benchmark import _load_vglc_train_reference
+
+    train_rooms, _ = _load_vglc_train_reference()
+    d9_res = evaluate_heldout_stratified_d9(
+        train_rooms=train_rooms,
+        baseline_name="empty_floor",
+        seed=42,
+    )
+    assert d9_res["all"]["n_rooms"] == 101
+    assert d9_res["seen_template"]["n_rooms"] == 95
+    assert d9_res["unseen_template"]["n_rooms"] == 6

@@ -89,3 +89,36 @@ def test_apply_room_symmetry_transform_reflects_node_and_room_positions():
         torch.tensor([[0.0, 3.0], [1.0, 3.0], [1.0, 1.0]], dtype=torch.float32),
     )
     assert torch.allclose(g_h["room_position"], torch.tensor([1.0, 3.0], dtype=torch.float32))
+
+
+def test_dungeon_batch_sampler_synchronizes_v4_flips_per_dungeon():
+    import torch
+    from src.zelda_data.batching import DungeonBatchSampler
+
+    ds = ZeldaRoomDataset(
+        "Data/The Legend of Zelda",
+        normalize=True,
+        load_graphs=True,
+        dungeon_ids=[1],
+        variants=[1],
+        augment=True,
+    )
+    sampler = DungeonBatchSampler.from_dataset(ds, shuffle=False, seed=42)
+    batches = list(sampler)
+    assert len(batches) == 1
+    batch_indices = batches[0]
+    assert len(batch_indices) > 1
+
+    # Every room in the same dungeon batch must share the exact same reflected node_positions.
+    first_positions = ds[batch_indices[0]][1]["node_positions"]
+    for idx in batch_indices[1:]:
+        assert torch.allclose(ds[idx][1]["node_positions"], first_positions)
+
+    epoch0_map = dict(ds.dungeon_v4_overrides or {})
+    sampler.set_epoch(1)
+    epoch1_map = dict(ds.dungeon_v4_overrides or {})
+    assert set(epoch0_map.keys()) == {"tloz1_1"}
+    assert set(epoch1_map.keys()) == {"tloz1_1"}
+    # Re-seeding to epoch 0 must reproduce epoch0_map deterministically.
+    sampler.set_epoch(0)
+    assert dict(ds.dungeon_v4_overrides or {}) == epoch0_map

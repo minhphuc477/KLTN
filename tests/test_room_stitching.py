@@ -517,3 +517,78 @@ def test_executor_enforce_bipartite_cycles_and_degree_cap():
     nx_graph.add_edges_from((e.source, e.target) for e in graph.edges)
     assert nx.is_connected(nx_graph)
     assert nx.is_bipartite(nx_graph)
+
+
+def test_strict_adjacency_embeds_bipartite_two_cycle_graph_with_noisy_positions():
+    from src.pipeline.room_stitching import solve_component_strict_adjacency
+
+    edges = [
+        (0, 4), (0, 8),
+        (4, 5), (5, 6), (6, 7), (4, 7),
+        (7, 8), (1, 2), (1, 3), (0, 1),
+    ]
+    adjacency = {i: set() for i in range(9)}
+    for u, v in edges:
+        adjacency[u].add(v)
+        adjacency[v].add(u)
+    noisy_pos = {
+        0: (0, 0), 1: (5, 5), 2: (5, 6), 3: (6, 5),
+        4: (1, -1), 5: (1, -1), 6: (2, -1), 7: (3, -1), 8: (2, 1),
+    }
+    placement = solve_component_strict_adjacency(
+        list(range(9)),
+        adjacency,
+        noisy_pos,
+        search_budget=50000,
+    )
+    assert len(set(placement.values())) == 9
+    for u, v in edges:
+        dist = abs(placement[u][0] - placement[v][0]) + abs(placement[u][1] - placement[v][1])
+        assert dist == 1
+
+
+def test_executor_enforce_k23_free_and_strict_stitcher_fast_fail():
+    from src.generation.evolutionary_director.executor import GraphGrammarExecutor
+    from src.generation.grammar import EdgeType, MissionGraph, MissionNode, NodeType
+    from src.pipeline.room_stitching import solve_component_strict_adjacency
+
+    # Raw K_{2,3} between {0, 1} and {2, 3, 4}: bipartite but unembeddable on Z^2.
+    adjacency = {
+        0: {2, 3, 4},
+        1: {2, 3, 4},
+        2: {0, 1},
+        3: {0, 1},
+        4: {0, 1},
+    }
+    with pytest.raises(ValueError, match="K_\\{2,3\\}"):
+        solve_component_strict_adjacency([0, 1, 2, 3, 4], adjacency, {}, search_budget=50000)
+
+    graph = MissionGraph()
+    for nid in range(5):
+        graph.add_node(MissionNode(id=nid, node_type=NodeType.EMPTY))
+    graph.add_edge(0, 2, edge_type=EdgeType.LOCKED)
+    graph.add_edge(0, 3, edge_type=EdgeType.PATH)
+    graph.add_edge(0, 4, edge_type=EdgeType.PATH)
+    graph.add_edge(1, 2, edge_type=EdgeType.PATH)
+    graph.add_edge(1, 3, edge_type=EdgeType.PATH)
+    graph.add_edge(1, 4, edge_type=EdgeType.SHORTCUT)
+
+    executor = GraphGrammarExecutor(seed=42)
+    removed = executor._enforce_k23_free(graph)
+    assert removed == 1
+    assert any(e.edge_type == EdgeType.LOCKED for e in graph.edges)
+
+    nx_graph = nx.Graph()
+    nx_graph.add_nodes_from(graph.nodes.keys())
+    nx_graph.add_edges_from((e.source, e.target) for e in graph.edges)
+    assert nx.is_connected(nx_graph)
+    repaired_adj = {n: set(nx_graph.neighbors(n)) for n in nx_graph.nodes()}
+    placement = solve_component_strict_adjacency(
+        sorted(nx_graph.nodes()),
+        repaired_adj,
+        {},
+        search_budget=50000,
+    )
+    assert len(set(placement.values())) == 5
+    for u, v in nx_graph.edges():
+        assert abs(placement[u][0] - placement[v][0]) + abs(placement[u][1] - placement[v][1]) == 1

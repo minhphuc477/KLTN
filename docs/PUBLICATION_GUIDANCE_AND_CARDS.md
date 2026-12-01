@@ -1,6 +1,9 @@
 # Publication Guidance And Cards
 
-Last updated: 2026-11-12.
+Last updated: 2026-12-02 (Archived Legacy Contract — See Supersession Note)
+
+> [!NOTE]
+> **Supersession Notice (2026-12-02):** This `2026-11-12` document reflects an earlier `VQ-VAE` vs. discrete `3.58M` framing (`RG1–RG4`) and is superseded for active `G-LMDM` research by [`RESEARCH_FRAMING_GAPS_RQ_RO.md`](RESEARCH_FRAMING_GAPS_RQ_RO.md), [`CURRENT_ARCHITECTURE.md`](CURRENT_ARCHITECTURE.md), and [`configs/glmdm_canonical.yaml`](../configs/glmdm_canonical.yaml) (`58,220` denoiser params, `308,061` / `167,293` total params, Klein $V_4$, `45` unique interiors, zero legacy `VQ-VAE` comparators).
 
 This is the canonical pre-paper contract for this repository. It defines what
 the project should claim, what it must not claim, which artifacts must exist,

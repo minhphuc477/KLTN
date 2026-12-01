@@ -683,6 +683,7 @@ class EvolutionaryTopologyGenerator:
         if executor is not None:
             executor._enforce_max_degree(graph, max_degree=4)
             executor._enforce_bipartite_cycles(graph)
+            executor._enforce_k23_free(graph)
             graph.sanitize()
 
         try:

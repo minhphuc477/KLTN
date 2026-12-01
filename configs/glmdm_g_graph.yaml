@@ -48,8 +48,8 @@ masked_room:
   unet_attention_resolutions: [0, 1]
   unet_num_heads: 4
   unet_dropout: 0.1
-  context_dim: 96
-  condition_hidden_dim: 96
+  context_dim: 48
+  condition_hidden_dim: 48
   condition_num_gnn_layers: 2
   condition_num_attention_heads: 4
   condition_dropout: 0.1

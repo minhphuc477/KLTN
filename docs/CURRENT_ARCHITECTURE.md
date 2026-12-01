@@ -1,33 +1,37 @@
 # Current Architecture
 
-Last updated: 2026-11-12
+Last updated: 2026-12-02
 
-This is the concise, code-aligned description of the current stack. Use this
-file as the canonical architecture reference for what exists in code now.
+This is the single-source-of-truth description of the active **1-Stage Discrete `G-LMDM`** stack. Scientific framing (`G1–G4`, `RQ1–RQ4`, `RO1–RO4`, and threats to validity) lives in [`RESEARCH_FRAMING_GAPS_RQ_RO.md`](RESEARCH_FRAMING_GAPS_RQ_RO.md).
 
 ## System Summary
 
-The project centers on **`G-LMDM` (`Graph-Conditioned Logic-Regularized Masked Discrete Model`)**, a repair-aware neuro-symbolic Zelda dungeon generator evaluated against continuous latent diffusion comparators and external symbolic baselines under the locked 1-to-1 protocol (`RG1(FG1)–RG4(FG4) -> PS1–PS4 -> RO1–RO4 -> RQ1–RQ4 -> H1–H4` in [`publication_guidance_card.json`](publication_guidance_card.json)):
+The active project centers on **`G-LMDM` (`Graph-Conditioned Logic-Regularized Masked Discrete Model`)**, a minimalist neuro-symbolic Zelda dungeon generator (`<= 100K` denoiser params, zero `VQ-VAE` tokenizer, zero scaffold overrides):
 
-1. build or accept a mission graph (`Block I`)
-2. condition via causal `Block III GraphGPS + RRWP + neighbor/boundary` encoder
-3. generate $16\times 11$ rooms directly in discrete token space with **`G-LMDM`** (`masked_room`, `3.58M` train / `3.36M` infer; `84.8K` denoiser) + direct $16\times 11$ Soft Bellman-Ford `LogicNet`, or compare against continuous `VQ-VAE` (`17.37M`) + `UNet[1,2]` (`47.13M` total) / `DiT+Flow` (`22.44M` total) (`Block II / IV / V`, `RQ2 / H2`)
-4. enforce mission-critical semantics and attribute every step across `raw -> constrained -> repaired -> compiled` (`Block VI`)
-5. stitch the rooms into a full dungeon
-6. run independent formal verification (`StateSpaceAStar` solution witnesses vs. finite-frontier proofs vs. indeterminate cutoffs)
-7. run `P-CBS` strictly as a bounded-rational proxy probe (`proxy_only`) and export Schema 2.0 artifacts
+1. **Block I (Mission Graph & Planar Projection):** Build or accept a mission graph $G=(V,E)$, enforcing bipartite 2-colorability, `max_degree <= 4`, and $K_{2,3}$-free projection (`_enforce_k23_free` in [`executor.py`](../src/generation/evolutionary_director/executor.py)) for $\mathbb{Z}^2$ orthogonal embeddability.
+2. **Block III (Condition Encoder, `context_dim=48`):** Encode global mission-graph structure + RRWP + 8-hop distances + neighbor `ReferenceRoomMapEncoder` (`249,841` params in `G-LG`/`G-L`/`G`) vs. pooled GCN without RRWP/distances/neighbors (`109,073` params in `N`).
+3. **Block IV (Discrete Masked Denoiser, `58,220` params):** Factorized 2D `row_embedding + col_embedding`, 4-layer Transformer (`hidden_dim=32`, 4 heads, `corrector_steps=0`, `guidance_scale=1.0`), with exact train–inference `fixed_mask` parity (`build_fixed_mask_from_topology_map` freezing the 1-tile outer `WALL` shell and active `DOOR_*` sockets). Total active parameters: **`308,061`** (`G-LG`, `G-L`, `G`) and **`167,293`** (`N`).
+4. **Block V (Frozen Soft Bellman-Ford `LogicNet`):** Applied directly on $16 \times 11$ discrete logits with per-sample $(1 - m_i)^2$ mask-ratio gating (`alpha_logic=0.1` in `G-LG` / `G-L`).
+5. **Block VI / VII (Symbolic Repair, Orthogonal Stitching, & Dual-Tier Verification):** Four-stage Schema 2.0 attribution (`raw -> constrained -> repaired -> compiled`), strict orthogonal DFS stitcher with $O(n^2)$ $K_{2,3}$ fast-fail ([`room_stitching.py`](../src/pipeline/room_stitching.py)), exact `StateSpaceAStar` solvability proofs, and bounded `P-CBS` proxy diagnostics.
 
-VGLC empirical corpus ground truth (`Data/The Legend of Zelda`): `450` room instances across `9` dungeons (`Quests 1–2`); held-out split allocates Dungeons `1–8` to training (`349` room instances, `217` unique $16\times 11$ grids, **`43` unique $12\times 7$ structural interiors**, `8` active tile IDs of `44` with `88.60%` `WALL+FLOOR` vs `0.68%` `ENEMY` and `0.05%` `STAIR`) and unseen Dungeon `9` (`101` room instances) strictly to testing.
+VGLC empirical corpus ground truth (`Data/The Legend of Zelda`): `450` room instances across `9` dungeons (`Quests 1–2`); held-out split allocates Dungeons `1–8` to training (`349` room instances, **`45` unique $12\times 7$ structural interiors** canonicalized under Klein $V_4$, `FLOOR=81.24%`, `BLOCK=8.61%`, `ELEMENT=6.26%`, `ELEMENT_FLOOR=2.37%`, `ENEMY=1.43%`, `STAIR=0.10%`) and unseen Dungeon `9` (`101` room instances, of which `95/101` reuse `D1–D8` interiors and `6` instances / `5` unique templates are unseen) strictly to testing.
 
-Fast sampler remains a distilled efficiency extension, whereas continuous `VQ-VAE + UNet[1,2]` and `DiT+Flow` serve as matched-data comparators against primary discrete `G-LMDM` under `RO2`/`RQ2`/`H2`.
+> [!NOTE]
+> Legacy repository `VQ-VAE` (`vqvae.py`) and continuous `LatentDiffusion` (`latent_diffusion.py`) modules and `configs/zelda_hmolqd.yaml` are **archived / excluded** from the active G-LMDM study.
 
 ## Canonical Entry Points
 
-- Training: `python main.py train --config configs/zelda_hmolqd.yaml --stage ...`
-- Generation and evaluation: `python -m src.generate ...`
+- Training (4-fold / holdout arms):
+  - `python -m src.train_masked_room --config configs/glmdm_canonical.yaml` (`G-LG`)
+  - `python -m src.train_masked_room --config configs/glmdm_g_l_local_logic.yaml` (`G-L`)
+  - `python -m src.train_masked_room --config configs/glmdm_g_graph.yaml` (`G`)
+  - `python -m src.train_masked_room --config configs/glmdm_n_local.yaml` (`N`)
+- Benchmark & External Non-Neural Comparators (`empty_floor`, `vglc_template`, `random_marginal`, `wfc`, stratified `D9`, paired Wilcoxon + Holm-Bonferroni):
+  - `python scripts/evaluate_glmdm_benchmark.py ...`
+- Hyperparameter Preflight:
+  - `python scripts/check_training_hyperparameters.py --config configs/glmdm_canonical.yaml --probe-data`
 - GUI path: `python gui_runner.py`
-- Canonical runtime orchestrator:
-  [`src/pipeline/dungeon_pipeline.py`](../src/pipeline/dungeon_pipeline.py)
+- Canonical runtime orchestrator: [`src/pipeline/dungeon_pipeline.py`](../src/pipeline/dungeon_pipeline.py)
 
 ## Block Map
 

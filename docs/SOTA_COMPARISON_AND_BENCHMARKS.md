@@ -1,6 +1,9 @@
 # External Literature Benchmarks and SOTA Comparison
 
-Last updated: 2026-11-12
+Last updated: 2026-12-02 (Archived Legacy Reference — See Supersession Note)
+
+> [!NOTE]
+> **Supersession Notice (2026-12-02):** Active `G-LMDM` research questions (`G1–G4`, `RQ1–RQ4`, `RO1–RO4`), exact architecture specs (`58,220` denoiser params, `308,061` / `167,293` total, Klein $V_4$, `45` unique `D1–D8` interiors), and the non-legacy comparator protocol (`empty_floor`, `vglc_template`, `random_marginal`, `wfc`, stratified `D9`, paired Wilcoxon + Holm-Bonferroni) are governed by [`RESEARCH_FRAMING_GAPS_RQ_RO.md`](RESEARCH_FRAMING_GAPS_RQ_RO.md) and [`CURRENT_ARCHITECTURE.md`](CURRENT_ARCHITECTURE.md). Legacy `2026-11-12` continuous `VQ-VAE` comparator specs (`47.13M` / `22.44M` / `3.58M`) below are retained strictly for historical reference and are **excluded** from the active study.
 
 > [!IMPORTANT]
 > This document is **not** a claim that this repository matches or surpasses

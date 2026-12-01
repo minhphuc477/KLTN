@@ -1010,6 +1010,18 @@ class DiscreteMaskedRoomModel(nn.Module):
                 return torch.zeros(B, H, W, device=tokens.device, dtype=torch.bool)
             return topo[:, channel] > threshold
 
+        # Match runtime _build_masked_room_fixed_tokens: freeze the 1-tile outer
+        # perimeter to WALL first, then materialize active doorway sockets.
+        wall_id = int(SEMANTIC_PALETTE["WALL"])
+        fixed_tokens[:, 0, :] = wall_id
+        fixed_tokens[:, H - 1, :] = wall_id
+        fixed_tokens[:, :, 0] = wall_id
+        fixed_tokens[:, :, W - 1] = wall_id
+        fixed_mask[:, 0, :] = True
+        fixed_mask[:, H - 1, :] = True
+        fixed_mask[:, :, 0] = True
+        fixed_mask[:, :, W - 1] = True
+
         # Every room has local traversal start/goal anchors. Runtime fixes
         # these as floor unless a semantic START/GOAL role overrides them.
         local_anchors = channel_mask("start") | channel_mask("goal")
@@ -1041,11 +1053,48 @@ class DiscreteMaskedRoomModel(nn.Module):
             )
             fixed_tokens[mask] = assigned[mask]
 
-        door_mask = torch.zeros(B, H, W, device=tokens.device, dtype=torch.bool)
+        door_tile_ids = torch.tensor(
+            [
+                int(TileID.DOOR_OPEN),
+                int(TileID.DOOR_LOCKED),
+                int(TileID.DOOR_BOMB),
+                int(TileID.DOOR_PUZZLE),
+                int(TileID.DOOR_BOSS),
+                int(TileID.DOOR_SOFT),
+            ],
+            device=tokens.device,
+            dtype=tokens.dtype,
+        )
+        observed_is_door = (tokens.unsqueeze(-1) == door_tile_ids).any(dim=-1)
+        gate_priority = (
+            (("gate_soft", "gate_secret", "gate_hazard"), int(SEMANTIC_PALETTE["DOOR_SOFT"])),
+            (("gate_switch", "gate_item"), int(SEMANTIC_PALETTE["DOOR_PUZZLE"])),
+            (("gate_bomb",), int(SEMANTIC_PALETTE["DOOR_BOMB"])),
+            (("gate_key",), int(SEMANTIC_PALETTE["DOOR_LOCKED"])),
+            (("gate_boss",), int(SEMANTIC_PALETTE["DOOR_BOSS"])),
+        )
         for direction in ("n", "s", "e", "w"):
-            door_mask |= channel_mask(f"door_{direction}")
-        fixed_mask |= door_mask
-        fixed_tokens[door_mask] = tokens[door_mask].clamp(0, num_classes - 1)
+            d_mask = channel_mask(f"door_{direction}")
+            if not bool(d_mask.any()):
+                continue
+            resolved_door = torch.where(
+                observed_is_door,
+                tokens.clamp(0, num_classes - 1),
+                torch.full_like(tokens, int(SEMANTIC_PALETTE["DOOR_OPEN"])),
+            )
+            for families, door_tile in gate_priority:
+                fam_mask = torch.zeros(B, H, W, device=tokens.device, dtype=torch.bool)
+                for fam in families:
+                    ch_name = f"{fam}_{direction}"
+                    if ch_name in ROOM_TOPOLOGY_CHANNELS:
+                        fam_mask |= channel_mask(ch_name)
+                resolved_door = torch.where(
+                    fam_mask,
+                    torch.full_like(tokens, door_tile),
+                    resolved_door,
+                )
+            fixed_mask |= d_mask
+            fixed_tokens[d_mask] = resolved_door[d_mask]
         return fixed_tokens, fixed_mask
 
     def _extract_spatial_graph_context(

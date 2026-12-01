@@ -411,6 +411,7 @@ class ZeldaRoomDataset(Dataset):
         self.load_graphs = load_graphs
         self.augment = bool(augment)
         self._d4_augment = RandomD4Symmetry()
+        self.dungeon_v4_overrides: Optional[Dict[Any, Tuple[bool, bool]]] = None
         self.node_feature_dim = int(max(1, node_feature_dim))
         self.edge_feature_dim = int(max(1, edge_feature_dim))
         self.topology_supervision_mode = str(topology_supervision_mode).strip().lower()
@@ -552,8 +553,18 @@ class ZeldaRoomDataset(Dataset):
                 **({'style_id': int(graph.get('style_id'))} if graph.get('style_id', None) is not None else {}),
             }
             if self.augment:
-                flip_h = bool(torch.randint(0, 2, ()).item())
-                flip_v = bool(torch.randint(0, 2, ()).item())
+                override = None
+                if isinstance(self.dungeon_v4_overrides, dict) and idx < len(self.sample_metadata):
+                    meta = self.sample_metadata[idx]
+                    d_key = meta.get("dungeon_id")
+                    if d_key is None:
+                        d_key = (meta.get("dungeon_num"), meta.get("variant"))
+                    override = self.dungeon_v4_overrides.get(d_key)
+                if override is not None:
+                    flip_h, flip_v = bool(override[0]), bool(override[1])
+                else:
+                    flip_h = bool(torch.randint(0, 2, ()).item())
+                    flip_v = bool(torch.randint(0, 2, ()).item())
                 tensor, graph_dict = apply_room_symmetry_transform(
                     tensor,
                     graph_dict,

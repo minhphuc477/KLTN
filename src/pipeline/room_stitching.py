@@ -196,6 +196,7 @@ def solve_component_strict_adjacency(
         return abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1
 
     def _candidate_positions(node: Any) -> List[Tuple[int, int]]:
+        pref = explicit_pos.get(node)
         placed_neighbors = [n for n in adjacency[node] if n in placement]
         if placed_neighbors:
             common = None
@@ -208,22 +209,20 @@ def solve_component_strict_adjacency(
             for pos in placement.values():
                 frontier |= _neighbors_of(pos)
             candidates = sorted(frontier)
-
-        pref = explicit_pos.get(node)
-        if pref is not None:
-            candidates.append(pref)
-            ring_budget = max(4, len(comp_nodes) + len(adjacency[node]))
-            radius_limit = max(2, min(8, len(comp_nodes)))
-            for radius in range(1, radius_limit + 1):
-                ring_cells: List[Tuple[int, int]] = []
-                for d_row in range(-radius, radius + 1):
-                    d_col = radius - abs(d_row)
-                    ring_cells.append((pref[0] + d_row, pref[1] + d_col))
-                    if d_col != 0:
-                        ring_cells.append((pref[0] + d_row, pref[1] - d_col))
-                candidates.extend(ring_cells)
-                if len(candidates) >= ring_budget:
-                    break
+            if pref is not None:
+                candidates.append(pref)
+                ring_budget = max(4, len(comp_nodes) + len(adjacency[node]))
+                radius_limit = max(2, min(8, len(comp_nodes)))
+                for radius in range(1, radius_limit + 1):
+                    ring_cells: List[Tuple[int, int]] = []
+                    for d_row in range(-radius, radius + 1):
+                        d_col = radius - abs(d_row)
+                        ring_cells.append((pref[0] + d_row, pref[1] + d_col))
+                        if d_col != 0:
+                            ring_cells.append((pref[0] + d_row, pref[1] - d_col))
+                    candidates.extend(ring_cells)
+                    if len(candidates) >= ring_budget:
+                        break
 
         deduped_candidates: List[Tuple[int, int]] = []
         seen_candidates = set()
@@ -283,6 +282,38 @@ def solve_component_strict_adjacency(
                         "cannot be embedded edge-adjacent on a 2D orthogonal grid."
                     )
 
+    for idx_u, u in enumerate(comp_nodes):
+        adj_u = adjacency.get(u, set())
+        if len(adj_u) <= 2:
+            continue
+        for v in comp_nodes[idx_u + 1:]:
+            adj_v = adjacency.get(v, set())
+            if len(adj_v) <= 2:
+                continue
+            common_neighbors = adj_u & adj_v
+            if len(common_neighbors) > 2:
+                raise ValueError(
+                    "Failed strict adjacency placement for component with nodes "
+                    f"{comp_nodes}: K_{{2,3}} subgraph on {u!r},{v!r} sharing "
+                    f"{len(common_neighbors)} common neighbors cannot be embedded "
+                    "edge-adjacent on a 2D orthogonal grid."
+                )
+
+    def _has_open_neighbor_slots() -> bool:
+        for nb in comp_nodes:
+            if nb in placement:
+                continue
+            nb_placed = [pn for pn in adjacency[nb] if pn in placement]
+            if not nb_placed:
+                continue
+            nb_common = None
+            for pn in nb_placed:
+                nc = _neighbors_of(placement[pn])
+                nb_common = nc if nb_common is None else (nb_common & nc)
+            if not nb_common or not (nb_common - occupied):
+                return False
+        return True
+
     def _dfs() -> bool:
         nonlocal search_budget
         if len(placement) == len(comp_nodes):
@@ -300,7 +331,7 @@ def solve_component_strict_adjacency(
                 continue
             placement[node] = cand
             occupied.add(cand)
-            if _dfs():
+            if _has_open_neighbor_slots() and _dfs():
                 return True
             occupied.remove(cand)
             placement.pop(node, None)

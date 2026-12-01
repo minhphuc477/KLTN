@@ -1,6 +1,6 @@
 # G-LMDM Causal Ablation Arm: N (Local Context Only Baseline)
-# Pooled GCN conditioning without RRWP edge features, without neighboring
-# reference room maps, and without LogicNet regularization.
+# Pooled GCN conditioning without RRWP edge features, without 8-hop current-node
+# distance features, without neighboring reference room maps, and without LogicNet.
 
 config_version: 1
 
@@ -49,8 +49,8 @@ masked_room:
   unet_attention_resolutions: [0, 1]
   unet_num_heads: 4
   unet_dropout: 0.1
-  context_dim: 96
-  condition_hidden_dim: 96
+  context_dim: 48
+  condition_hidden_dim: 48
   condition_num_gnn_layers: 2
   condition_num_attention_heads: 4
   condition_dropout: 0.1
@@ -59,7 +59,7 @@ masked_room:
   condition_use_reference_room_maps: false
   condition_strict_schema: true
   graph_conditioning_mode: pooled
-  use_current_node_distance_features: true
+  use_current_node_distance_features: false
   current_node_distance_max: 8
   masked_steps: 8
   min_mask_ratio: 0.15

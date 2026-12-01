@@ -1,7 +1,7 @@
 # Canonical 1-Stage G-LMDM Configuration (Arm: G-LG)
 # Graph-Conditioned Logic-Regularized Masked Discrete Model
 # Architecture: Block I Mission Grammar + Block III GraphGPS (RRWP + Neighbor Maps)
-#             + Block IV DiscreteMaskedRoomModel (<=100K denoiser params, hidden_dim=32, 4 layers -> 59,756 params)
+#             + Block IV DiscreteMaskedRoomModel (<=100K denoiser params, hidden_dim=32, 4 layers -> 58,220 denoiser params, context_dim=48 -> 308,061 total params)
 #             + Block V Frozen Differentiable Bellman-Ford LogicNet (local + global)
 #             + Block VI/VII Symbolic Repair & StateSpaceAStar Verification
 
@@ -52,8 +52,8 @@ masked_room:
   unet_attention_resolutions: [0, 1]
   unet_num_heads: 4
   unet_dropout: 0.1
-  context_dim: 96
-  condition_hidden_dim: 96
+  context_dim: 48
+  condition_hidden_dim: 48
   condition_num_gnn_layers: 2
   condition_num_attention_heads: 4
   condition_dropout: 0.1

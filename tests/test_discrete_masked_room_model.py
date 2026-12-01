@@ -1798,3 +1798,33 @@ def test_logic_net_per_sample_weights_zeroes_masked_sample_gradient():
     assert z.grad is not None
     assert z.grad[0].abs().max().item() == pytest.approx(0.0, abs=1e-7)
     assert z.grad[1].abs().max().item() > 0.0
+
+
+def test_build_fixed_mask_freezes_perimeter_and_materializes_semantic_doors():
+    wall_id = int(SEMANTIC_PALETTE["WALL"])
+    floor_id = int(SEMANTIC_PALETTE["FLOOR"])
+    door_open = int(SEMANTIC_PALETTE["DOOR_OPEN"])
+    door_locked = int(SEMANTIC_PALETTE["DOOR_LOCKED"])
+
+    tokens = torch.full((1, ROOM_HEIGHT, ROOM_WIDTH), fill_value=floor_id, dtype=torch.long)
+    tokens[:, 0, :] = wall_id
+    tokens[:, ROOM_HEIGHT - 1, :] = wall_id
+    tokens[:, :, 0] = wall_id
+    tokens[:, :, ROOM_WIDTH - 1] = wall_id
+
+    topo = torch.zeros(1, max(ROOM_TOPOLOGY_CHANNELS.values()) + 1, ROOM_HEIGHT, ROOM_WIDTH, dtype=torch.float32)
+    topo[0, ROOM_TOPOLOGY_CHANNELS["door_n"], 0, 4:7] = 1.0
+    topo[0, ROOM_TOPOLOGY_CHANNELS["door_s"], ROOM_HEIGHT - 1, 4:7] = 1.0
+    topo[0, ROOM_TOPOLOGY_CHANNELS["gate_key_s"], ROOM_HEIGHT - 1, 4:7] = 1.0
+
+    fixed_tokens, fixed_mask = DiscreteMaskedRoomModel.build_fixed_mask_from_topology_map(
+        tokens,
+        topo,
+        num_classes=44,
+    )
+    assert bool(fixed_mask[0, 0, 0]) and int(fixed_tokens[0, 0, 0]) == wall_id
+    assert bool(fixed_mask[0, ROOM_HEIGHT // 2, 0]) and int(fixed_tokens[0, ROOM_HEIGHT // 2, 0]) == wall_id
+    assert torch.all(fixed_mask[0, 0, 4:7])
+    assert torch.all(fixed_tokens[0, 0, 4:7] == door_open)
+    assert torch.all(fixed_mask[0, ROOM_HEIGHT - 1, 4:7])
+    assert torch.all(fixed_tokens[0, ROOM_HEIGHT - 1, 4:7] == door_locked)

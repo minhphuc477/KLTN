@@ -63,12 +63,22 @@ class DungeonBatchSampler(Sampler[List[int]]):
         shuffle: bool = True,
         drop_last: bool = False,
         seed: int = 42,
+        group_keys: Optional[List[Any]] = None,
+        augment_dataset: Optional[Any] = None,
     ) -> None:
-        self.groups = [list(group) for group in groups if group]
+        filtered = [
+            (list(group), group_keys[i] if group_keys is not None and i < len(group_keys) else i)
+            for i, group in enumerate(groups)
+            if group
+        ]
+        self.groups = [item[0] for item in filtered]
+        self.group_keys = [item[1] for item in filtered]
+        self.augment_dataset = augment_dataset
         self.shuffle = bool(shuffle)
         self.drop_last = bool(drop_last)
         self.seed = int(seed)
         self.epoch = 0
+        self.sync_epoch_dungeon_v4()
 
     @classmethod
     def from_dataset(
@@ -100,14 +110,42 @@ class DungeonBatchSampler(Sampler[List[int]]):
             )
             grouped.setdefault(key, []).append((order, local_idx))
 
+        sorted_items = sorted(grouped.items(), key=lambda item: str(item[0]))
         groups = [
             [local_idx for _order, local_idx in sorted(items, key=lambda item: item[0])]
-            for _key, items in sorted(grouped.items(), key=lambda item: str(item[0]))
+            for _key, items in sorted_items
         ]
-        return cls(groups, shuffle=shuffle, drop_last=drop_last, seed=seed)
+        group_keys = [key for key, _items in sorted_items]
+        return cls(
+            groups,
+            shuffle=shuffle,
+            drop_last=drop_last,
+            seed=seed,
+            group_keys=group_keys,
+            augment_dataset=base_dataset,
+        )
+
+    def sync_epoch_dungeon_v4(self) -> Dict[Any, Tuple[bool, bool]]:
+        """Assign one deterministic Klein V4 flip pair per dungeon for the current epoch."""
+        if (
+            self.augment_dataset is None
+            or not bool(getattr(self.augment_dataset, "augment", False))
+            or not self.group_keys
+        ):
+            return {}
+        generator = torch.Generator()
+        generator.manual_seed(self.seed + self.epoch * 10007 + 17)
+        flips = torch.randint(0, 2, (len(self.group_keys), 2), generator=generator)
+        mapping: Dict[Any, Tuple[bool, bool]] = {
+            key: (bool(flips[i, 0].item()), bool(flips[i, 1].item()))
+            for i, key in enumerate(self.group_keys)
+        }
+        self.augment_dataset.dungeon_v4_overrides = mapping
+        return mapping
 
     def set_epoch(self, epoch: int) -> None:
         self.epoch = int(epoch)
+        self.sync_epoch_dungeon_v4()
 
     def __iter__(self):
         order = list(range(len(self.groups)))

@@ -318,6 +318,70 @@ class GraphGrammarExecutor:
 
         return removed
 
+    def _enforce_k23_free(self, graph: MissionGraph, max_common: int = 2) -> int:
+        """Prune lowest-priority non-bridge edges eliminating K_{2,3} subgraphs unembeddable on Z^2."""
+        removed = 0
+        if not graph.edges:
+            return removed
+
+        max_iters = len(graph.edges) + 1
+        for _ in range(max_iters):
+            neigh: Dict[Any, Set[Any]] = defaultdict(set)
+            for edge in graph.edges:
+                if edge.source != edge.target:
+                    neigh[edge.source].add(edge.target)
+                    neigh[edge.target].add(edge.source)
+
+            nodes_sorted = sorted(neigh.keys(), key=lambda n: str(n))
+            conflict_pair: Optional[Tuple[Any, Any, Set[Any]]] = None
+            for i, u in enumerate(nodes_sorted):
+                nu = neigh[u]
+                if len(nu) <= max_common:
+                    continue
+                for v in nodes_sorted[i + 1:]:
+                    if len(neigh[v]) <= max_common:
+                        continue
+                    common = nu & neigh[v]
+                    if len(common) > max_common:
+                        conflict_pair = (u, v, common)
+                        break
+                if conflict_pair is not None:
+                    break
+
+            if conflict_pair is None:
+                break
+
+            u, v, common = conflict_pair
+            endpoints = {u, v}
+            incident_edges = [
+                e for e in graph.edges
+                if (e.source in endpoints and e.target in common)
+                or (e.target in endpoints and e.source in common)
+            ]
+            edge_index = {id(edge): idx for idx, edge in enumerate(graph.edges)}
+            candidates = sorted(
+                (
+                    (self._edge_prune_priority((edge_index.get(id(e), 0), e)), e)
+                    for e in incident_edges
+                ),
+                key=lambda item: item[0],
+            )
+            pruned = False
+            for _prio, cand in candidates:
+                if self._edge_removal_preserves_connectivity(graph, cand):
+                    try:
+                        graph.edges.remove(cand)
+                        removed += 1
+                        pruned = True
+                        graph.sanitize()
+                        break
+                    except ValueError:
+                        continue
+            if not pruned:
+                break
+
+        return removed
+
     def _enforce_bipartite_cycles(self, graph: MissionGraph) -> int:
         """Prune non-bridge odd-cycle edges so the graph is 2-colorable for 2D grid embedding."""
         removed = 0
@@ -623,6 +687,7 @@ class GraphGrammarExecutor:
                 # Degree cap projection (keeps graph realizable without copy+reject churn).
                 pruned_edges = self._enforce_max_degree(candidate, max_degree=4)
                 pruned_edges += self._enforce_bipartite_cycles(candidate)
+                pruned_edges += self._enforce_k23_free(candidate)
 
                 # Optional strict progression enforcement in-place.
                 if self._constraint_grammar is not None:
